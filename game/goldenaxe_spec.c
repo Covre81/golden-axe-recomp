@@ -73,7 +73,37 @@ static void ga_call_hblank(void)
     ga_vdp_command_restore(&command);
 }
 
-/* ---- Player1 scripted-state stale-velocity AND input-lockout fix ----
+/* ---- Hook A: legacy, OFF by default ("legacy_hook_a=1" in goldenaxe-video.ini) ----
+ *
+ * Hook A used to write game RAM by hand on every VBlank: (a) clear bit 5 of
+ * $FFD003 (player 1's $3(a0)) on the hand-off from a scripted state to entry
+ * 0, and (b) clear bit 3 of $FFC104 while player 1 is in entry 0 and player 2
+ * is not casting magic. Both are hand-written game logic (drift), already
+ * caused two desyncs (4da8f84, bcb65c2), and the root cause of the "stuck"
+ * bits was never found. By default nothing here writes game RAM; only the
+ * recompiled ROM code does. The old path stays behind the option only to
+ * compare against the BlastEm oracle and as an emergency switch.
+ *
+ * There is no single setter/clearer for these bits (ROM Rev A bytes, cross-
+ * checked with ga.asm):
+ *   $3(a0) of the current object (player 1 when a0 = $FFD000):
+ *     $0074F2  08E8 0005 0003  bset   #5,3(a0)
+ *     $007568  08A8 0005 0003  bclr   #5,3(a0)
+ *     $007E22  4228 0003       clr.b  3(a0)
+ *   $FFC104 (flags word at $C104.w):
+ *     $007336  08F8 0003 C104  bset   #3,$C104.w
+ *     $008E72  08B8 0003 C104  bclr   #3,$C104.w
+ *     $001A5A  31FC 8002 C104  move.w #$8002,$C104.w
+ *     $003A08  31FC 0002 C104  move.w #$0002,$C104.w
+ *     $003A16  31FC 0013 C104  move.w #$0013,$C104.w
+ *     $00190E $00199C $0019B4 $003F74 $00505E  4278 C104  clr.w $C104.w
+ * The right fix for a stuck bit is to find, with the BlastEm oracle, the
+ * first frame where the recompiled run diverges and fix that instruction's
+ * translation in the generator -- never to patch game RAM.
+ *
+ * History: the original investigation behind the hook, kept for reference.
+ *
+ * Player1 scripted-state stale-velocity AND input-lockout fix
  *
  * Dispatch entries 14, 16, 18, 19, 21, 22, 24, 26 (loc_8162, loc_7D1A,
  * loc_7E3A, loc_7E94, loc_80F2, loc_8116, loc_819E, loc_8238; table at
@@ -164,10 +194,11 @@ static int ga_is_scripted_noinput_entry(uint16_t state42)
  * frames and both enemies take damage. In 2P, P2 casting while P1 is in
  * state 0 is legitimate -- bit 3 must stay set until the spell finishes.
  *
- * Recomp hook: each VBlank, if Player1 state42==0 and bit 3 is still set,
- * clear bit 3 (corrects a stuck flag after some scripted paths). Skip that
- * clear while Player 2 is in magic state (active slot: $FFD080 bit 7, and
- * ($FFD0C2&$7F)==$3C). Otherwise 2P P2 magic is cancelled after one frame. */
+ * Legacy Hook A (OFF by default, "legacy_hook_a=1"): each VBlank, if Player1
+ * state42==0 and bit 3 is still set, clear bit 3. It skips that clear while
+ * Player 2 is in magic state (active slot: $FFD080 bit 7, and
+ * ($FFD0C2&$7F)==$3C); otherwise 2P P2 magic is cancelled after one frame.
+ * The ROM itself writes this word from ten sites (see the Hook A comment). */
 #define GA_GLOBAL_FREEZE_FLAGS 0x00FFC104u
 #define GA_FREEZE_NONCUTSCENE_BIT 0x08u
 #define GA_P2_BASE    0x00FFD080u
@@ -342,9 +373,11 @@ static void ga_bb_watchdog_tick(void)
         ga_bb_watchdog_one(GA_BB_SLOT_BASE + i * GA_BB_SLOT_STRIDE, &wd[i]);
 }
 
-/* Hook A's memory of the previous frame. Not part of the save state, so
- * ga_on_state_loaded resets it (load, rewind): a value left over from the
- * abandoned timeline could fire the bit-5 clear on the first loaded frame. */
+/* Hook A's memory of the previous frame (read only by the legacy path, but
+ * always tracked so enabling the option starts clean). Not part of the save
+ * state, so ga_on_state_loaded resets it (load, rewind): a value left over
+ * from the abandoned timeline could fire the bit-5 clear on the first loaded
+ * frame. */
 static uint16_t s_prev_p1_state42 = 0xFFFFu;  /* sentinel: no prior frame yet */
 
 static void ga_call_vblank(void)
@@ -355,24 +388,28 @@ static void ga_call_vblank(void)
     ga_vdp_command_restore(&command);
 
     uint16_t cur = m68k_read16(GA_P1_STATE42);
-    if (ga_is_scripted_noinput_entry(s_prev_p1_state42) && cur == 0x0000u) {
-        uint8_t flags3 = m68k_read8(GA_P1_FLAGS3);
-        if (flags3 & GA_FLAGS3_TERRAIN_HOLD_BIT)
-            m68k_write8(GA_P1_FLAGS3,
-                        (uint8_t)(flags3 & ~GA_FLAGS3_TERRAIN_HOLD_BIT));
+
+    /* Hook A (drift, OFF by default; see the Hook A comment above). The
+     * default path makes no hand-written writes to game RAM. */
+    if (goldenaxe_legacy_hook_a_enabled()) {
+        if (ga_is_scripted_noinput_entry(s_prev_p1_state42) && cur == 0x0000u) {
+            uint8_t flags3 = m68k_read8(GA_P1_FLAGS3);
+            if (flags3 & GA_FLAGS3_TERRAIN_HOLD_BIT)
+                m68k_write8(GA_P1_FLAGS3,
+                            (uint8_t)(flags3 & ~GA_FLAGS3_TERRAIN_HOLD_BIT));
+        }
+        if (cur == 0x0000u) {
+            uint8_t freeze = m68k_read8(GA_GLOBAL_FREEZE_FLAGS);
+            if ((freeze & GA_FREEZE_NONCUTSCENE_BIT) && !ga_p2_casting_magic())
+                m68k_write8(GA_GLOBAL_FREEZE_FLAGS, (uint8_t)(freeze & ~GA_FREEZE_NONCUTSCENE_BIT));
+
+            /* $3 bit 6 / $2 bit 2 are no longer cleared here: bit 6 is the
+             * "got hit" flag that loc_BFCC sets when an enemy swing lands, so
+             * clearing it every idle/walking frame made player 1 immune and
+             * left enemies (e.g. the stage 3 Bad Brothers) swinging forever. */
+        }
     }
     s_prev_p1_state42 = cur;
-
-    if (cur == 0x0000u) {
-        uint8_t freeze = m68k_read8(GA_GLOBAL_FREEZE_FLAGS);
-        if ((freeze & GA_FREEZE_NONCUTSCENE_BIT) && !ga_p2_casting_magic())
-            m68k_write8(GA_GLOBAL_FREEZE_FLAGS, (uint8_t)(freeze & ~GA_FREEZE_NONCUTSCENE_BIT));
-
-        /* $3 bit 6 / $2 bit 2 are no longer cleared here: bit 6 is the
-         * "got hit" flag that loc_BFCC sets when an enemy swing lands, so
-         * clearing it every idle/walking frame made player 1 immune and left
-         * enemies (e.g. the stage 3 Bad Brothers) swinging forever. */
-    }
 
     ga_bb_watchdog_tick();
 }
