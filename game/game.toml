@@ -242,6 +242,7 @@ extra = [
     # entry 4) since all 11 are equally genuine, disasm-confirmed,
     # ordinary-looking handler bodies (ga.asm:1927-2149, no data markers)
     # reached only through this one computed dispatch.
+    0x001CEC,   # loc_1CEC -- entry 0 (RTS no-op handler via 0x001D2C BRA.W $001CEC)
     0x001D5C,   # loc_1D5C -- entry 6
     0x001D60,   # loc_1D60 -- entry 7
     0x001D64,   # loc_1D64 -- entry 8
