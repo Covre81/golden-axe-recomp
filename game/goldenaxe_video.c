@@ -132,6 +132,201 @@ void goldenaxe_video_reset(void)
     s_wide = s_mismatch_frames = 0;
 }
 
+/* ------------------------------------------------------------------ */
+/* Host-only presentation interpolation (T-M5-6).                      */
+/* Never reads or writes guest state: capture copies presented rows,   */
+/* interpolate blends two owned snapshots, state is a compact POD.     */
+/* Default OFF: enabled only by presentation_configure(rate != 0).     */
+/* ------------------------------------------------------------------ */
+enum {
+    GAXP_MAGIC        = 0x47415850u, /* 'GAXP' */
+    GAXP_VERSION      = 1u,
+    GAXP_MAX_WIDTH    = 4096,
+    GAXP_MAX_LINES    = 512,
+    GAXP_CUT_LINE_DIFF = 24,  /* mean per-channel delta that marks a line */
+    GAXP_CUT_FRACTION  = 60   /* percent of such lines to call a scene cut */
+};
+
+typedef struct {
+    uint32_t magic, version, flags, size;
+    int32_t width, height, stride;
+    uint32_t frame, prev_valid, cur_valid, cut, checksum;
+} GaxpStateHeader;
+
+typedef struct {
+    uint32_t *prev, *cur, *build;
+    int width, lines;          /* allocated geometry of each buffer */
+    int build_lines;           /* rows captured into build so far */
+    int cur_lines;             /* rows valid in cur */
+    int prev_valid, cur_valid, enabled;
+    unsigned frame;
+} GaxpPresentation;
+
+static GaxpPresentation s_p;
+
+static uint32_t ga_p_checksum(const void *p, size_t n)
+{
+    const uint8_t *b = (const uint8_t *)p;
+    uint32_t h = 2166136261u;
+    for (size_t i = 0; i < n; ++i) { h ^= b[i]; h *= 16777619u; }
+    return h;
+}
+
+static void ga_presentation_reset(void)
+{
+    s_p.prev_valid = s_p.cur_valid = 0;
+    s_p.build_lines = 0;
+    s_p.cur_lines = 0;
+    s_p.frame = 0;
+}
+
+/* Make sure each buffer holds width x lines pixels. Any growth or width
+ * change drops the history, because old snapshots are not comparable. */
+static int ga_p_reserve(int width, int lines)
+{
+    if (width == s_p.width && lines <= s_p.lines && s_p.build) return 1;
+    size_t n = (size_t)width * (size_t)lines;
+    uint32_t *a = (uint32_t *)calloc(n, sizeof *a);
+    uint32_t *b = (uint32_t *)calloc(n, sizeof *b);
+    uint32_t *c = (uint32_t *)calloc(n, sizeof *c);
+    if (!a || !b || !c) { free(a); free(b); free(c); return 0; }
+    free(s_p.prev); free(s_p.cur); free(s_p.build);
+    s_p.prev = a; s_p.cur = b; s_p.build = c;
+    s_p.width = width; s_p.lines = lines;
+    ga_presentation_reset();
+    return 1;
+}
+
+/* Promote the finished build buffer: prev <- cur <- build. */
+static void ga_p_close_frame(void)
+{
+    uint32_t *old_prev = s_p.prev;
+    s_p.prev = s_p.cur;
+    s_p.cur_lines = s_p.build_lines;
+    s_p.cur = s_p.build;
+    s_p.build = old_prev;
+    s_p.prev_valid = s_p.cur_valid;
+    s_p.cur_valid = 1;
+    s_p.build_lines = 0;
+    ++s_p.frame;
+}
+
+static int ga_p_scene_cut(const uint32_t *a, const uint32_t *b, int width, int height)
+{
+    int changed = 0;
+    for (int y = 0; y < height; ++y) {
+        unsigned long long sum = 0;
+        for (int x = 0; x < width; ++x) {
+            uint32_t p = a[(size_t)y * (size_t)width + (size_t)x];
+            uint32_t q = b[(size_t)y * (size_t)width + (size_t)x];
+            for (int s = 0; s < 32; s += 8) {
+                unsigned d = (p >> s) & 0xFFu, e = (q >> s) & 0xFFu;
+                sum += d > e ? d - e : e - d;
+            }
+        }
+        changed += (int)(sum / (unsigned long long)width / 4u) >= GAXP_CUT_LINE_DIFF;
+    }
+    return changed * 100 >= GAXP_CUT_FRACTION * height;
+}
+
+static uint32_t ga_p_blend(uint32_t a, uint32_t b, int tq)
+{
+    int t = 256 - tq;
+    uint32_t out = 0;
+    for (int s = 0; s < 32; s += 8) {
+        uint32_t ca = (a >> s) & 0xFFu, cb = (b >> s) & 0xFFu;
+        out |= (((ca * (uint32_t)t + cb * (uint32_t)tq + 128u) >> 8) & 0xFFu) << s;
+    }
+    return out;
+}
+
+static void ga_p_presentation_configure(int on)
+{
+    s_p.enabled = on ? 1 : 0;
+    ga_presentation_reset();
+}
+
+static void ga_p_presentation_capture(const struct GVDP *vdp, int line,
+                                      const uint32_t *image, int width, int native_w,
+                                      const struct GVDPRasterRow *raster)
+{
+    (void)vdp; (void)native_w; (void)raster; /* host-only: guest is never touched */
+    if (!s_p.enabled || !image || width <= 0 || line < 0) return;
+    if (width > GAXP_MAX_WIDTH || line >= GAXP_MAX_LINES) { ga_presentation_reset(); return; }
+    if (line == 0 && s_p.build_lines > 0) ga_p_close_frame();
+    if (width != s_p.width || line >= s_p.lines || !s_p.build) {
+        int lines = s_p.lines > line + 1 ? s_p.lines : line + 1;
+        if (lines < 224) lines = 224;
+        if (!ga_p_reserve(width, lines)) return;
+    }
+    memcpy(s_p.build + (size_t)line * (size_t)s_p.width, image, (size_t)width * sizeof *image);
+    if (line + 1 > s_p.build_lines) s_p.build_lines = line + 1;
+}
+
+/* stride is in PIXELS (main.c s_frame_stride), rows are stride apart. */
+static int ga_p_interpolate(double phase, uint32_t *image, int stride, int height)
+{
+    if (!s_p.enabled || !image || stride <= 0 || height <= 0) return 0;
+    if (!s_p.build || s_p.build_lines < height || height > s_p.lines) return 0;
+    if (stride < s_p.width) return 0;
+    /* The frame just presented is still in build until the next line 0. */
+    if (!s_p.cur_valid) return 0;
+    if (s_p.cur_lines < height) return 0; /* previous frame incomplete */
+    if (phase >= 1.0) return 0; /* latest frame: runner keeps the ordinary image */
+    if (ga_p_scene_cut(s_p.cur, s_p.build, s_p.width, height)) return 0;
+    if (!(phase > 0.0)) {
+        for (int y = 0; y < height; ++y)
+            memcpy(image + (size_t)y * (size_t)stride,
+                   s_p.cur + (size_t)y * (size_t)s_p.width,
+                   (size_t)s_p.width * sizeof *image);
+        return 1;
+    }
+    int tq = (int)(phase * 256.0);
+    if (tq < 1) tq = 1;
+    if (tq > 255) tq = 255;
+    for (int y = 0; y < height; ++y) {
+        const uint32_t *a = s_p.cur + (size_t)y * (size_t)s_p.width;
+        const uint32_t *b = s_p.build + (size_t)y * (size_t)s_p.width;
+        uint32_t *o = image + (size_t)y * (size_t)stride;
+        for (int x = 0; x < s_p.width; ++x) o[x] = a[x] == b[x] ? a[x] : ga_p_blend(a[x], b[x], tq);
+    }
+    return 1;
+}
+
+static size_t ga_p_presentation_state_save(void *dst, size_t capacity)
+{
+    GaxpStateHeader st;
+    memset(&st, 0, sizeof st);
+    st.magic = GAXP_MAGIC; st.version = GAXP_VERSION; st.flags = 0;
+    st.size = (int32_t)sizeof st;
+    st.width = s_p.width; st.height = s_p.lines; st.stride = s_p.width;
+    st.frame = s_p.frame;
+    st.prev_valid = (uint32_t)s_p.prev_valid; st.cur_valid = (uint32_t)s_p.cur_valid; st.cut = 0;
+    st.checksum = ga_p_checksum(&st, offsetof(GaxpStateHeader, checksum));
+    if (!dst) return sizeof st;
+    if (capacity < sizeof st) return 0;
+    memcpy(dst, &st, sizeof st);
+    return sizeof st;
+}
+
+/* Returns nonzero on success: local_states.c treats 0 as failure. */
+static int ga_p_presentation_state_load(const void *src, size_t size, int apply)
+{
+    GaxpStateHeader st;
+    if (!src || size < sizeof st) return 0;
+    memcpy(&st, src, sizeof st);
+    if (st.magic != GAXP_MAGIC || st.version != GAXP_VERSION) return 0;
+    if ((size_t)st.size != sizeof st) return 0;
+    if (st.checksum != ga_p_checksum(&st, offsetof(GaxpStateHeader, checksum))) return 0;
+    if (st.width < 0 || st.width > GAXP_MAX_WIDTH) return 0;
+    if (st.height < 0 || st.height > GAXP_MAX_LINES) return 0;
+    if (!apply) return 1; /* validate only */
+    /* Pixel history is dropped on purpose: the runner resets presentation
+     * before apply=1, and the restored guest will present fresh frames. */
+    ga_presentation_reset();
+    s_p.frame = st.frame;
+    return 1;
+}
 /* Rebuild AllocateEntitySprites' list without its X cull: same active and
  * visibility tests, the same Y cull, the same back-to-front baseY buckets.
  * Everything after the cull matches loc_B8C0's piece emission. */
@@ -388,4 +583,10 @@ void goldenaxe_video_command(int id, const char *json)
         g.sprites, g.spawn_mode);
     cmd_send_response(out);
 }
-const GameVideo goldenaxe_video = { configure, enabled, width, scanline };
+const GameVideo goldenaxe_video = {
+    configure, enabled, width, scanline,
+    NULL, NULL, NULL, NULL, NULL,
+    ga_p_presentation_configure, ga_p_presentation_capture,
+    ga_p_interpolate, ga_presentation_reset,
+    ga_p_presentation_state_save, ga_p_presentation_state_load
+};
