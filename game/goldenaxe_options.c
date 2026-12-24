@@ -32,7 +32,7 @@ void goldenaxe_load_settings(const char *path)
     snprintf(s_path+offset,sizeof s_path-offset,"goldenaxe-video.ini");
     s_boss_ai_watchdog=0;
     s_legacy_hook_a=0;
-    goldenaxe_video_set_spawn("expanded");
+    goldenaxe_video_set_spawn("original");
     FILE *f=fopen(s_path,"r");
     if (!f) return;
     char line[128],value[32];
@@ -76,8 +76,8 @@ static int option_get(void *ctx,const char *p,const char *f,int i,RecompLauncher
     if(!out)return 0;
     memset(out,0,sizeof *out);out->type=RECOMP_MOD_OPTION_CHOICE;out->step=1;out->choice_count=2;
     COPY(out->id,"spawn-range");COPY(out->label,"Enemy activation");
-    COPY(out->description,"Expanded brings enemies in from the wider screen edge, so they do not appear in view. Original keeps their original spawn positions.");
-    COPY(out->value,goldenaxe_video_spawn_mode());COPY(out->default_value,"expanded");return 1;
+    COPY(out->description,"Original (default) keeps the original spawn positions and never changes game RAM. Expanded is a gameplay mod: enemies enter from the wider screen edge, so they do not appear in view.");
+    COPY(out->value,goldenaxe_video_spawn_mode());COPY(out->default_value,"original");return 1;
 }
 static int choice_get(void *ctx,const char *p,const char *f,const char *o,int i,RecompLauncherCModChoice *out)
 {

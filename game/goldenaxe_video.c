@@ -40,7 +40,7 @@ typedef struct {
     unsigned count, serial;
 } Scene;
 
-static int s_mode, s_requested_width = 320, s_expanded = 1;
+static int s_mode, s_requested_width = 320, s_expanded = 0;
 static double s_ratio = 16.0 / 9.0;
 static Scene s_history[HISTORY], s_presented;
 static unsigned s_serial, s_frames;
@@ -105,6 +105,25 @@ int goldenaxe_video_set_spawn(const char *mode)
     return 1;
 }
 const char *goldenaxe_video_spawn_mode(void) { return s_expanded ? "expanded" : "original"; }
+void goldenaxe_video_geometry(GoldenAxeVideoGeometry *out)
+{
+    if (!out) return;
+    out->enabled = enabled();
+    out->wide = s_wide;
+    out->width = s_requested_width;
+    out->camera = s_camera;
+    out->camera_y = s_camera_y;
+    out->view_left = s_left;
+    out->origin = s_origin;
+    out->map_cells_matched = s_cells_matched;
+    out->map_cells = s_cells_total;
+    out->wide_lines = s_lines_wide;
+    out->native_lines = s_lines_native;
+    out->frames = s_frames;
+    out->sprites = s_presented.count;
+    out->spawn_mode = goldenaxe_video_spawn_mode();
+}
+
 void goldenaxe_video_reset(void)
 {
     memset(s_history, 0, sizeof s_history);
@@ -358,13 +377,15 @@ static void scanline(const GVDP *v, int line, const uint32_t *native, int nw,
 void goldenaxe_video_command(int id, const char *json)
 {
     (void)json;
+    GoldenAxeVideoGeometry g;
+    goldenaxe_video_geometry(&g);
     char out[400];
     snprintf(out, sizeof out, "{\"id\":%d,\"enabled\":%d,\"wide\":%d,\"width\":%d,\"camera\":%d,"
         "\"camera_y\":%d,\"view_left\":%d,\"origin\":%d,\"map_cells_matched\":%u,\"map_cells\":%u,"
         "\"wide_lines\":%u,\"native_lines\":%u,\"frames\":%u,\"sprites\":%u,\"spawn_mode\":\"%s\"}",
-        id, enabled(), s_wide, s_requested_width, s_camera, s_camera_y, s_left, s_origin,
-        s_cells_matched, s_cells_total, s_lines_wide, s_lines_native, s_frames,
-        s_presented.count, goldenaxe_video_spawn_mode());
+        id, g.enabled, g.wide, g.width, g.camera, g.camera_y, g.view_left, g.origin,
+        g.map_cells_matched, g.map_cells, g.wide_lines, g.native_lines, g.frames,
+        g.sprites, g.spawn_mode);
     cmd_send_response(out);
 }
 const GameVideo goldenaxe_video = { configure, enabled, width, scanline };
