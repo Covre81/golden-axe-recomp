@@ -350,17 +350,20 @@ def main() -> int:
                 CaseSpec("widescreen_16x9", "bench", BENCH_FRAMES, widescreen="16:9"),
                 CaseSpec("widescreen_21x9", "bench", BENCH_FRAMES, widescreen="21:9"),
                 CaseSpec("hd_pack_4x3", "bench", BENCH_FRAMES, hd_pack=True),
+                CaseSpec("hd_pack_wide_16x9", "bench", BENCH_FRAMES, widescreen="16:9", hd_pack=True),
                 CaseSpec("presentation_120", "paced", PACED_FRAMES, presentation_rate=120),
                 CaseSpec("all_on_4x3", "paced", PACED_FRAMES, internal_scale=2, presentation_rate=120, screen="crt", hd_pack=True),
-                CaseSpec("all_on_wide", "paced", PACED_FRAMES, internal_scale=2, presentation_rate=120, screen="crt", widescreen="16:9"),
+                CaseSpec("all_on_wide", "paced", PACED_FRAMES, internal_scale=2, presentation_rate=120, screen="crt", widescreen="16:9", hd_pack=True),
                 CaseSpec("negative_wide_expanded", "bench", BENCH_FRAMES, widescreen="16:9", spawn_range="expanded", expect_diverge=True),
             ]
 
         failures: list[str] = []
+        obs_by_name: dict[str, Observables] = {}
         for spec in cases:
             base = base_paced if spec.mode == "paced" else base_bench
             gaxp = gaxp_paced if spec.mode == "paced" else gaxp_bench
             obs = run_case(work_bin, rom_copy, work_root, spec, gaxp if spec.hd_pack else None)
+            obs_by_name[spec.name] = obs
             diffs = compare_obs(obs, base)
 
             if spec.expect_diverge:
@@ -376,6 +379,12 @@ def main() -> int:
                 if not obs.shot_sha256 or not base.shot_sha256 or obs.shot_sha256 == base.shot_sha256:
                     diffs.append("H3: screenshot de saida nao mudou com hd_pack_on=1")
 
+            # Para hd_pack_wide_16x9, confirma tambem que o framebuffer 16:9 mudou vs widescreen_16x9 OFF
+            if spec.name == "hd_pack_wide_16x9":
+                wide_off = obs_by_name.get("widescreen_16x9")
+                if not wide_off or not obs.shot_sha256 or not wide_off.shot_sha256 or obs.shot_sha256 == wide_off.shot_sha256:
+                    diffs.append("H3-wide: screenshot de saida nao mudou com hd_pack_on=1 em 16:9")
+
             if diffs:
                 failures.append(f"[{spec.name}] VAZAMENTO DETECTADO: {'; '.join(diffs)}")
                 print(f"FAIL {spec.name}: {'; '.join(diffs)}")
@@ -385,6 +394,9 @@ def main() -> int:
                     extra += f" interpolated={obs.interpolated}/{obs.presents}"
                 if spec.name == "hd_pack_4x3":
                     extra += f" shot_diff=True ({obs.shot_sha256[:8]}!={base.shot_sha256[:8]})"
+                elif spec.name == "hd_pack_wide_16x9":
+                    wide_off = obs_by_name["widescreen_16x9"]
+                    extra += f" shot_diff=True ({obs.shot_sha256[:8]}!={wide_off.shot_sha256[:8]})"
                 print(f"PASS {spec.name} ({spec.mode} {spec.frames}f): state={obs.run_done_state} 100% identico{extra}")
 
         if failures:

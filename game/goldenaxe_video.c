@@ -584,9 +584,14 @@ void goldenaxe_video_command(int id, const char *json)
         g.sprites, g.spawn_mode);
     cmd_send_response(out);
 }
+/* Pure presentation overlay: never writes to g_ram/VRAM/CRAM.
+ * w == 320: native 4:3 path.
+ * w > 320 && !s_wide (or w > s_capacity): pillarbox centered [center, center+320).
+ * w > 320 && s_wide: mirrors scanline() Plane B (dialog overlay / live plane B /
+ * terrain margins), extended Plane A HUD guard, and opaque sprite guard. */
 static void goldenaxe_hd_overlay_scanline(const GVDP *v, int line, uint32_t *out, int w)
 {
-    if (w != 320 || !goldenaxe_hd_pack_enabled()) return;
+    if (w < 320 || !goldenaxe_hd_pack_enabled()) return;
     uint32_t palette[64];
     for (int i = 0; i < 64; ++i)
         palette[i] = genesis_dac_cram_to_argb(v->cram[i], GENESIS_DAC_NORMAL);
@@ -595,12 +600,51 @@ static void goldenaxe_hd_overlay_scanline(const GVDP *v, int line, uint32_t *out
     int va = v->vsram[0] & 1023, vb = v->vsram[1] & 1023;
     unsigned bb = (v->reg[4] & 7u) << 13;
     unsigned ba = (v->reg[2] & 56u) << 10;
+    const int nw = 320;
+    const int center = (w - nw) / 2;
+    const int wide = w > nw && s_wide && w <= s_capacity;
+    const int wy = s_camera_y + line;
+    const int map_w = wide ? map_width() : 0;
+    const int origin = s_origin;
+
     for (int x = 0; x < w; ++x) {
-        int cx = x - hb, cy = line + vb;
-        uint16_t attr = plane(v, bb, cx, cy);
-        uint8_t bp = pixel(v, attr, cx, cy);
-        if (!bp) continue;
-        if (pixel(v, plane(v, ba, x - ha, line + va), x - ha, line + va)) continue;
+        int cx, cy = line + vb;
+        uint16_t attr = 0;
+        uint8_t bp = 0;
+        if (wide) {
+            if (s_spr_flags && (s_spr_flags[x] & SPR_OPAQUE)) continue;
+            int nx = x - origin, sx = x - center;
+            int overlay = 0;
+            if (s_overlay && sx >= 0 && sx < nw) {
+                cx = sx - hb;
+                attr = plane(v, bb, cx, cy);
+                overlay = attr != terrain(s_camera + sx, wy);
+                if (overlay) bp = pixel(v, attr, cx, cy);
+            }
+            if (overlay) {
+            } else if (nx >= 0 && nx < nw && !s_overlay) {
+                cx = nx - hb;
+                attr = plane(v, bb, cx, cy);
+                bp = pixel(v, attr, cx, cy);
+            } else {
+                int tx = map_x(s_camera + nx, map_w);
+                cx = tx;
+                cy = wy;
+                attr = terrain(tx, wy);
+                bp = pixel(v, attr, tx, wy);
+            }
+            if (!bp) continue;
+            int ax = (sx < 0 ? sx & 7 : sx >= nw ? nw - 8 + (sx & 7) : sx) - ha;
+            if (pixel(v, plane(v, ba, ax, line + va), ax, line + va)) continue;
+        } else {
+            if (x < center || x >= center + nw) continue;
+            int lx = x - center;
+            cx = lx - hb;
+            attr = plane(v, bb, cx, cy);
+            bp = pixel(v, attr, cx, cy);
+            if (!bp) continue;
+            if (pixel(v, plane(v, ba, lx - ha, line + va), lx - ha, line + va)) continue;
+        }
         unsigned off = ((attr & 2047u) * 32u) & 65535u;
         uint8_t orig[32];
         for (int i = 0; i < 32; ++i) orig[i] = v->vram[(off + (unsigned)i) & 65535u];
