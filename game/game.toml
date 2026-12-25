@@ -254,6 +254,18 @@ extra = [
     0x001EC0,   # loc_1EC0 -- entry 9
     0x001ECE,   # loc_1ECE -- entry 10
     0x001F0E,   # loc_1F0E -- entry 11
+
+    # Magic-casting callbacks invoked indirectly via jsr (a1) at loc_9DCC
+    # ($009DF4). All 4 callers of $009DCC in the ROM load A1 with lea.l
+    # <addr>.l, a1 before bra.w $9dcc: $9C70->$9C96, $9EB2->$9EEE,
+    # $A03E->$993A, $A078->$A09C. Verified with Capstone, Ghidra 12.2 (REA
+    # function seeds), and BlastEm oracle floor_coverage.toml ($9C96 hit in
+    # pure-input Tyris magic; $9EEE/$A09C hit in 54k-frame live play and
+    # misclassified as [Unknown data] in ga.asm).
+    0x00993A,   # loc_993A -- no-op magic callback (rts)
+    0x009C96,   # loc_9C96 -- Tyris/fire magic projectile spawner callback
+    0x009EEE,   # loc_9EEE -- lightning/magic target spawner callback
+    0x00A09C,   # loc_A09C -- magic animation/state callback (tail bra.w $B764)
 ]
 
 # No blacklist yet — add entries only when boundary-split promotes data to

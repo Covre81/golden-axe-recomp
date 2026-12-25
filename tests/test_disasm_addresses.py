@@ -23,6 +23,15 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # Rotinas com nome (não loc_X) ou alvos internos sem rótulo; endereço vem do
 # vetor/listagem do Garland, não dá para provar sem montar.
+# Enderecos com rotulo loc_X no ga.asm classificados como dc.b [Unknown data]
+# pelo disassembler automatico, mas verificados como codigo 68k genuino por
+# Capstone + REA/Ghidra 12.2 + oraculo BlastEm. Ancorados nos 2 primeiros bytes
+# de dc.b para nao enfraquecer a trava contra promocao acidental de dados.
+DC_OVERRIDE_ALLOWLIST = {
+    0x009EEE: ("$70, $03", "moveq #3, d0 -- callback de magia via lea.l $9eee,a1; bra.w $9dcc"),
+    0x00A09C: ("$31, $7C", "move.w #$13b, $8(a0) -- callback de magia via lea.l $a09c,a1; bra.w $9dcc"),
+}
+
 SEM_ROTULO = {
     0x000ABE: "EntryPoint (vetor de reset)",
     0x000C76: "GameLoop",
@@ -76,6 +85,9 @@ def main() -> int:
             continue
         first = code_lines(asm, i + 1)[0]
         if first.startswith(("dc.", "even", "include", "binclude")) or first.endswith(":"):
+            override = DC_OVERRIDE_ALLOWLIST.get(addr)
+            if override and first.startswith("dc.b") and override[0] in first:
+                continue
             errors.append(f"${addr:06X}: loc_{addr:X} começa em '{first}', não numa instrução")
     for addr in SEM_ROTULO:
         if addr not in toml["functions"]["extra"]:
