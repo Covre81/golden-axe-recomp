@@ -15,6 +15,7 @@
  * Expanded Spawn Range X shift, which is session configuration.
  */
 #include "goldenaxe_video.h"
+#include "goldenaxe_hd_pack.h"
 #include "genesis_runtime.h"
 #include "video/genesis_vdp.h"
 #include "video/genesis_dac.h"
@@ -583,9 +584,43 @@ void goldenaxe_video_command(int id, const char *json)
         g.sprites, g.spawn_mode);
     cmd_send_response(out);
 }
+static void goldenaxe_hd_overlay_scanline(const GVDP *v, int line, uint32_t *out, int w)
+{
+    if (w != 320 || !goldenaxe_hd_pack_enabled()) return;
+    uint32_t palette[64];
+    for (int i = 0; i < 64; ++i)
+        palette[i] = genesis_dac_cram_to_argb(v->cram[i], GENESIS_DAC_NORMAL);
+    unsigned hs = (v->reg[13] & 63u) << 10;
+    int ha = (int16_t)r16(v->vram, hs), hb = (int16_t)r16(v->vram, hs + 2);
+    int va = v->vsram[0] & 1023, vb = v->vsram[1] & 1023;
+    unsigned bb = (v->reg[4] & 7u) << 13;
+    unsigned ba = (v->reg[2] & 56u) << 10;
+    for (int x = 0; x < w; ++x) {
+        int cx = x - hb, cy = line + vb;
+        uint16_t attr = plane(v, bb, cx, cy);
+        uint8_t bp = pixel(v, attr, cx, cy);
+        if (!bp) continue;
+        if (pixel(v, plane(v, ba, x - ha, line + va), x - ha, line + va)) continue;
+        unsigned off = ((attr & 2047u) * 32u) & 65535u;
+        uint8_t orig[32];
+        for (int i = 0; i < 32; ++i) orig[i] = v->vram[(off + (unsigned)i) & 65535u];
+        uint8_t repl[32];
+        if (!goldenaxe_hd_pack_find((uint16_t)(attr & 2047u), goldenaxe_hd_pack_crc32(orig, 32), repl)) continue;
+        if ((out[x] & 0x00FFFFFFu) != (palette[bp] & 0x00FFFFFFu)) continue;
+        unsigned px = (unsigned)cx & 7u, py = (unsigned)cy & 7u;
+        if (attr & 0x0800) px ^= 7;
+        if (attr & 0x1000) py ^= 7;
+        unsigned byte = repl[py * 4u + px / 2u];
+        unsigned nib = px & 1u ? byte & 15u : byte >> 4;
+        if (!nib) continue;
+        unsigned idx = ((attr >> 9) & 48u) | nib;
+        out[x] = (out[x] & 0xFF000000u) | (palette[idx] & 0x00FFFFFFu);
+    }
+}
+
 const GameVideo goldenaxe_video = {
     configure, enabled, width, scanline,
-    NULL, NULL, NULL, NULL, NULL,
+    goldenaxe_hd_overlay_scanline, NULL, NULL, NULL, NULL,
     ga_p_presentation_configure, ga_p_presentation_capture,
     ga_p_interpolate, ga_presentation_reset,
     ga_p_presentation_state_save, ga_p_presentation_state_load

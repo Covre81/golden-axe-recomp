@@ -1,4 +1,5 @@
 #include "goldenaxe_options.h"
+#include "goldenaxe_hd_pack.h"
 #include "goldenaxe_video.h"
 #include <stdio.h>
 #include <string.h>
@@ -8,6 +9,8 @@ static char s_path[1024],s_error[160];
  * Adopting the host's value does not overwrite the local preference file. */
 static const char s_prefix[]="ga.spawn_range=";
 static int s_boss_ai_watchdog;
+static int s_hd_pack_on;
+static char s_hd_pack_path[1024];
 /* Hook A (hand-written VBlank RAM writes, drift). OFF by default: only the
  * recompiled ROM code may touch game RAM. Kept for BlastEm comparison and as
  * an emergency switch ("legacy_hook_a=1" in goldenaxe-video.ini). */
@@ -32,6 +35,8 @@ void goldenaxe_load_settings(const char *path)
     snprintf(s_path+offset,sizeof s_path-offset,"goldenaxe-video.ini");
     s_boss_ai_watchdog=0;
     s_legacy_hook_a=0;
+    s_hd_pack_on=0; s_hd_pack_path[0]='\0';
+    goldenaxe_hd_pack_reset();
     goldenaxe_video_set_spawn("original");
     FILE *f=fopen(s_path,"r");
     if (!f) return;
@@ -40,6 +45,19 @@ void goldenaxe_load_settings(const char *path)
         if(sscanf(line,"spawn_range=%31s",value)==1) goldenaxe_video_set_spawn(value);
         else if(sscanf(line,"boss_ai_watchdog=%31s",value)==1) s_boss_ai_watchdog=(value[0]=='1'||value[0]=='y'||value[0]=='Y');
         else if(sscanf(line,"legacy_hook_a=%31s",value)==1) s_legacy_hook_a=(value[0]=='1'||value[0]=='y'||value[0]=='Y');
+        else if(sscanf(line,"hd_pack_on=%31s",value)==1) s_hd_pack_on=(value[0]=='1'||value[0]=='y'||value[0]=='Y');
+        else if(sscanf(line,"hd_pack=%1023s",s_hd_pack_path)==1) {
+            char *a=strrchr(s_path,'/'),*b=strrchr(s_path,'\\');
+            char *sep=!a?b:!b?a:a>b?a:b;
+            if(sep && strchr(s_hd_pack_path,'/')==NULL && strchr(s_hd_pack_path,'\\')==NULL){
+                size_t d=(size_t)(sep+1-s_path);
+                char rel[1024]; snprintf(rel,sizeof rel,"%s",s_hd_pack_path);
+                snprintf(s_hd_pack_path,sizeof s_hd_pack_path,"%.*s%s",(int)d,s_path,rel);
+            }
+        }
+    goldenaxe_hd_pack_set_enabled(0);
+    if(s_hd_pack_on && s_hd_pack_path[0] && goldenaxe_hd_pack_load(s_hd_pack_path))
+        goldenaxe_hd_pack_set_enabled(1);
     fclose(f);
 }
 #if RECOMP_LAUNCHER

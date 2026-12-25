@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 GAME = ROOT / "game"
 STUB = ROOT / "tests" / "c" / "stub"
 RUNNER = ROOT / "segagenesisrecomp" / "runner"
-SRC = [GAME / "goldenaxe_video.c", GAME / "goldenaxe_options.c"]
+SRC = [GAME / "goldenaxe_video.c", GAME / "goldenaxe_options.c", GAME / "goldenaxe_hd_pack.c"]
 UNIT = ROOT / "tests" / "c" / "test_video_state.c"
 
 DRIFT = {

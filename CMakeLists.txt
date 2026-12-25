@@ -175,7 +175,7 @@ endfunction()
 
 # --- Mode: Golden Axe -------------------
 add_recomp_mode(GoldenAxeRecomp goldenaxe "${CMAKE_CURRENT_SOURCE_DIR}/game" goldenaxe.bin 4390 4391)
-target_sources(GoldenAxeRecomp PRIVATE game/goldenaxe_video.c game/goldenaxe_options.c)
+target_sources(GoldenAxeRecomp PRIVATE game/goldenaxe_video.c game/goldenaxe_options.c game/goldenaxe_hd_pack.c)
 target_compile_definitions(GoldenAxeRecomp PRIVATE GA_BUILD_VERSION="${GA_BUILD_VERSION}")
 
 # Carry the exact inputs beside the binary; packagers check this before shipping.
