@@ -7,11 +7,11 @@ Play with adaptive widescreen, remappable controls, rewind, and a visual
 save-state browser.
 
 **Status: test build.** The game is playable from start to finish with one or
-two players. The 1:1 verification against BlastEm described below is by
-segments, not a single continuous playthrough, and two-player cooperative
-play has not been verified 1:1. The build identifies itself as
-`1.0.0`; treat it as a release candidate, not a stable release. Bug reports
-are welcome (see [Reporting bugs](#reporting-bugs)).
+two players. The 1:1 verification against BlastEm described below covers
+17/17 segments, including two-player cooperative play. The verification is
+by segments, not a single continuous playthrough. The build identifies
+itself as `1.0.0`; treat it as a release candidate, not a stable release.
+Bug reports are welcome (see [Reporting bugs](#reporting-bugs)).
 
 You must supply your own **Golden Axe (World) (Rev A)** ROM (524,288 bytes,
 CRC32 `665D7DF9`). The source and release packages do not include the game ROM.
@@ -113,18 +113,17 @@ segment below.
 | 14 | stage5_combat_magic | Stage 5 with scripted combat and magic | 1,000 | 1,000/1,000, `boot_delta=0`, `DUAL_PASS=True` |
 | 15 | stage7_combat_magic | Stage 7 with scripted combat and magic | 1,000 | 1,000/1,000, `boot_delta=0`, `DUAL_PASS=True` |
 | 16 | ending_full | Full ending (mode 0x8024), 3,500 frames | 3,500 | 3,500/3,500, `boot_delta=0`, `DUAL_PASS=True` |
+| 17 | coop_2p | Two-player cooperative arcade mode, Stage 1: P1 Ax Battler (`$FFFE83=0`) + P2 Gilius (`$FFFE93=2`), active movement, combat, jump, and magic inputs via `PLAYER 2` | 1,500 | 1,500/1,500, `boot_delta=0`, `DUAL_PASS=True` |
 
-**Total: 16/16 segments, 22,560 frames, all `DUAL_PASS=True` with `boot_delta=0`.**
-Segments 1–10 total 14,060 frames; segments 11–16 total 8,500 frames.
+**Total: 17/17 segments, 24,060 frames, all `DUAL_PASS=True` with `boot_delta=0`.**
+Segments 1–10 total 14,060 frames; segments 11–17 total 10,000 frames.
 
-**Not yet verified.** Two-player cooperative play (arcade with player 2
-joining) is not in any of the 16 segments: no segment input script uses a
-`PLAYER 2` directive, and the player 2 object (`$FFD080`) stayed `0x0000` in
-the samples; `duel_mode` is Duel mode, not 2-player cooperative play.
-Stages 2–7 are windows of 1,000–1,500 frames from the start of each stage,
+**Not yet verified.** Stages 2–7 are windows of 1,000–1,500 frames from the start of each stage,
 not whole stages from beginning to boss — only Stage 1 has 3,000 frames plus
-a boss window. There is no frame-by-frame verification of one single
-continuous playthrough from boot to ending; coverage is by segments.
+a boss window. Two-player cooperative play is verified only on a 1,500-frame
+Stage 1 window (segment 17), not a full 2-player playthrough. There is no
+frame-by-frame verification of one single continuous playthrough from boot
+to ending; coverage is by segments.
 
 ## Audio parity against BlastEm
 
