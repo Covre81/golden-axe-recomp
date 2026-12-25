@@ -41,5 +41,7 @@ jobs:
         with:
           python-version: "3.12"
 
+      - uses: ilammy/msvc-dev-cmd@v1
+
       - name: Testes
         run: python tests/run_all.py --engine

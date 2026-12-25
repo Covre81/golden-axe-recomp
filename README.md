@@ -50,7 +50,7 @@ snapshot interval are configurable in the launcher. Existing
 
 ## Building from source
 
-Clone with submodules, then place the supported ROM at `game/goldenaxe.bin`:
+Clone with submodules (`git clone --recursive https://github.com/Covre81/golden-axe-recomp.git`), then place the supported ROM at `game/goldenaxe.bin`:
 
 **Windows:** install Visual Studio 2022 with C++ build tools, CMake, and Python 3.
 
@@ -82,7 +82,7 @@ diagnostics off) and writes `release/GoldenAxeRecomp-v<version>-win64.zip`
 through the engine's allowlist packager, which refuses to include a ROM, saves,
 or logs. It runs locally only: the game code is generated from your ROM at
 build time, so it cannot run on a public CI runner. The rules are in the
-engine's [RELEASING.md](https://github.com/01Garland01/segagenesisrecomp/blob/goldenaxe/RELEASING.md).
+engine's [RELEASING.md](https://github.com/Covre81/segagenesisrecomp/blob/fix/ga7-vdp-fill-fifo-cycle-carry/RELEASING.md).
 
 The release zips under `release/*.zip` are not versioned; only
 `release/README.txt` is tracked. The generated zip includes neither the ROM
@@ -150,7 +150,7 @@ format: 4:3 and widescreen 16:9/21:9 including the side margins, each proven
 by A/B pixel counts with identical game state. Double-clicking
 `build-release/Release/GoldenAxeRecomp.exe` opens directly (no launcher) in
 Direct3D11; release zips still use the launcher for ROM selection. Tests:
-`python tests/run_all.py` = 9/9 PASS; engine `ctest` = 152/152 PASS.
+`python tests/run_all.py` = 10/10 PASS (11/11 in CI with `--engine`); engine `ctest` = 152/152 PASS.
 
 ## Reporting bugs
 

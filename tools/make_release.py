@@ -14,6 +14,7 @@ Saida: release/GoldenAxeRecomp-v<versao>-win64.zip
 """
 import argparse
 import json
+import shutil
 import subprocess
 import sys
 import zipfile
@@ -67,11 +68,17 @@ def main() -> int:
         sys.exit(f"ERRO: o exe e do commit {info['source_commit'][:7]}, o repo esta em "
                  f"{head[:7]}; rode sem --no-build")
 
+    # O recomp-ui copia boxart_sonic1.tga para todo jogo de Genesis (so a previa
+    # dele usa). E arte de outro jogo: nao vai no nosso zip.
+    assets = BUILD / "release-stage" / "assets"
+    shutil.rmtree(assets.parent, ignore_errors=True)
+    shutil.copytree(OUT_DIR / "assets", assets, ignore=shutil.ignore_patterns("boxart_*"))
+
     out = ROOT / "release" / f"GoldenAxeRecomp-v{info['version']}-win64.zip"
     run(sys.executable, "-I", ENGINE / "tools" / "package_release.py",
         "--exe", OUT_DIR / "GoldenAxeRecomp.exe",
         "--extra", OUT_DIR / "SDL2.dll", info_path,
-        "--asset-dir", OUT_DIR / "assets",
+        "--asset-dir", assets,
         "--license", ROOT / "LICENSE.md",
         "--notices", ENGINE / "THIRD-PARTY-LICENSES.md",
         "--readme", ROOT / "release" / "README.txt",

@@ -1,7 +1,7 @@
 [submodule "segagenesisrecomp"]
 	path = segagenesisrecomp
-	url = https://github.com/01Garland01/segagenesisrecomp.git
-	branch = goldenaxe
+	url = https://github.com/Covre81/segagenesisrecomp.git
+	branch = fix/ga7-vdp-fill-fifo-cycle-carry
 [submodule "recomp-ui"]
 	path = recomp-ui
 	url = https://github.com/mstan/recomp-ui.git

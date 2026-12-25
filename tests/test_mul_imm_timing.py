@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import argparse, os, subprocess, tempfile
+import argparse, os, shutil, subprocess, tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -10,23 +10,41 @@ SRC = COMMON / "m68k_timing.c"
 
 
 def find_vcvars():
-    pf = os.environ.get("ProgramFiles(x86)")
-    if pf:
-        r = Path(pf) / "Microsoft Visual Studio"
-        if r.exists():
-            for p in r.rglob("VC/Auxiliary/Build/vcvars64.bat"):
-                return str(p)
-    raise SystemExit("vcvars64.bat nao encontrado")
+    vswhere = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Microsoft Visual Studio" / "Installer" / "vswhere.exe"
+    if vswhere.exists():
+        r = subprocess.run(
+            [str(vswhere), "-latest", "-products", "*", "-requires",
+             "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+             "-property", "installationPath"],
+            capture_output=True, text=True
+        )
+        if r.returncode == 0 and r.stdout.strip():
+            cand = Path(r.stdout.strip()) / "VC" / "Auxiliary" / "Build" / "vcvars64.bat"
+            if cand.exists():
+                return cand
+    for env_var in ("ProgramFiles", "ProgramFiles(x86)"):
+        base = os.environ.get(env_var)
+        if not base:
+            continue
+        vs = Path(base) / "Microsoft Visual Studio"
+        if vs.exists():
+            for p in vs.rglob("VC/Auxiliary/Build/vcvars64.bat"):
+                return p
+    return None
 
 
 def build_and_run():
     with tempfile.TemporaryDirectory(prefix="mul_imm_timing_") as td:
         exe = Path(td) / "test_mul_imm_timing.exe"
-        cmd = (
-            f'call "{find_vcvars()}" >nul && '
-            f'cl /nologo /std:c11 /utf-8 /W3 /I"{COMMON}" /I"{ROM_INC}" /Fe"{exe}" "{UNIT}" "{SRC}"'
-        )
-        r = subprocess.run(cmd, shell=True, cwd=td, capture_output=True, text=True)
+        args = ["cl", "/nologo", "/std:c11", "/utf-8", "/W3", f"/I{COMMON}", f"/I{ROM_INC}", f"/Fe{exe}", str(UNIT), str(SRC)]
+        if shutil.which("cl"):
+            r = subprocess.run(args, cwd=td, capture_output=True, text=True)
+        else:
+            vcvars = find_vcvars()
+            if not vcvars:
+                raise SystemExit("vcvars64.bat nao encontrado")
+            cmd = f'call "{vcvars}" >nul && ' + subprocess.list2cmdline(args)
+            r = subprocess.run(cmd, shell=True, cwd=td, capture_output=True, text=True)
         if r.returncode:
             print(r.stdout, r.stderr)
             raise SystemExit(1)
