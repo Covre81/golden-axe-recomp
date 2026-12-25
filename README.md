@@ -7,8 +7,9 @@ Play with adaptive widescreen, remappable controls, rewind, and a visual
 save-state browser.
 
 **Status: test build.** The game is playable from start to finish with one or
-two players, and several scenes have been checked frame by frame against
-BlastEm, but it has not had wide testing yet. The build identifies itself as
+two players. The 1:1 verification against BlastEm described below is by
+segments, not a single continuous playthrough, and two-player cooperative
+play has not been verified 1:1. The build identifies itself as
 `1.0.0`; treat it as a release candidate, not a stable release. Bug reports
 are welcome (see [Reporting bugs](#reporting-bugs)).
 
@@ -82,6 +83,75 @@ through the engine's allowlist packager, which refuses to include a ROM, saves,
 or logs. It runs locally only: the game code is generated from your ROM at
 build time, so it cannot run on a public CI runner. The rules are in the
 engine's [RELEASING.md](https://github.com/01Garland01/segagenesisrecomp/blob/goldenaxe/RELEASING.md).
+
+The release zips under `release/*.zip` are not versioned; only
+`release/README.txt` is tracked. The generated zip includes neither the ROM
+nor box art.
+
+## Verified 1:1 coverage against BlastEm
+
+Verification compares game RAM (`$FFC000`–`$FFFFFF`) byte for byte at every
+VBlank between this recompilation and BlastEm. `DUAL_PASS=True` means every
+frame in the segment had zero differences, and `boot_delta=0` for every
+segment below.
+
+| # | Segment | What it covers | Frames | Result |
+| ---: | --- | --- | ---: | --- |
+| 1 | demo1 | Attract demo (mode 0x8010), no input | 1,600 | 1,600/1,600, `boot_delta=0`, `DUAL_PASS=True` |
+| 2 | stage1 | Stage 1 played, default character (START on selection; `$FFFE83=0`) | 3,000 | 3,000/3,000, `boot_delta=0`, `DUAL_PASS=True` |
+| 3 | boss | Stage 1 boss (boss−60 to boss+900; modes 0x800C and 0x801C) | 960 | 960/960, `boot_delta=0`, `DUAL_PASS=True` |
+| 4 | stage2 | Stage 2, 1,500-frame window from stage start, default character | 1,500 | 1,500/1,500, `boot_delta=0`, `DUAL_PASS=True` |
+| 5 | stage3 | Stage 3, 1,500-frame window | 1,500 | 1,500/1,500, `boot_delta=0`, `DUAL_PASS=True` |
+| 6 | stage4 | Stage 4, 1,000-frame window | 1,000 | 1,000/1,000, `boot_delta=0`, `DUAL_PASS=True` |
+| 7 | stage5 | Stage 5, 1,000-frame window | 1,000 | 1,000/1,000, `boot_delta=0`, `DUAL_PASS=True` |
+| 8 | stage6_deathadder | Stage 6, Death Adder, 1,000-frame window | 1,000 | 1,000/1,000, `boot_delta=0`, `DUAL_PASS=True` |
+| 9 | stage7_deathbringer | Stage 7, Death Bringer, 1,000-frame window | 1,000 | 1,000/1,000, `boot_delta=0`, `DUAL_PASS=True` |
+| 10 | ending | Ending (mode 0x8024), 1,500 frames | 1,500 | 1,500/1,500, `boot_delta=0`, `DUAL_PASS=True` |
+| 11 | tyris_magic | Tyris Flare (RIGHT on selection; `$FFFE83=2`), Stage 1, scripted walking, attacks, jump and magic (A) | 1,000 | 1,000/1,000, `boot_delta=0`, `DUAL_PASS=True` |
+| 12 | gilius_magic | Gilius Thunderhead (LEFT on selection; `$FFFE83=1`), Stage 1, same scripted routine with magic | 1,000 | 1,000/1,000, `boot_delta=0`, `DUAL_PASS=True` |
+| 13 | duel_mode | Duel mode (menu: DOWN, DOWN, START; mode 0x8038), scripted combat with magic, player 1 input only | 1,000 | 1,000/1,000, `boot_delta=0`, `DUAL_PASS=True` |
+| 14 | stage5_combat_magic | Stage 5 with scripted combat and magic | 1,000 | 1,000/1,000, `boot_delta=0`, `DUAL_PASS=True` |
+| 15 | stage7_combat_magic | Stage 7 with scripted combat and magic | 1,000 | 1,000/1,000, `boot_delta=0`, `DUAL_PASS=True` |
+| 16 | ending_full | Full ending (mode 0x8024), 3,500 frames | 3,500 | 3,500/3,500, `boot_delta=0`, `DUAL_PASS=True` |
+
+**Total: 16/16 segments, 22,560 frames, all `DUAL_PASS=True` with `boot_delta=0`.**
+Segments 1–10 total 14,060 frames; segments 11–16 total 8,500 frames.
+
+**Not yet verified.** Two-player cooperative play (arcade with player 2
+joining) is not in any of the 16 segments: no segment input script uses a
+`PLAYER 2` directive, and the player 2 object (`$FFD080`) stayed `0x0000` in
+the samples; `duel_mode` is Duel mode, not 2-player cooperative play.
+Stages 2–7 are windows of 1,000–1,500 frames from the start of each stage,
+not whole stages from beginning to boss — only Stage 1 has 3,000 frames plus
+a boss window. There is no frame-by-frame verification of one single
+continuous playthrough from boot to ending; coverage is by segments.
+
+## Audio parity against BlastEm
+
+Post-M1 audio parity was verified on a 131.5-second demo: the pre-M1 timing
+drift of +0.71 s (~43 frames) in steps is gone, leaving −0.031 s (−1.85
+frames) over the demo with 0 steps; median pitch deviation is 0.00 Hz.
+The remaining difference is 8 windows of 0.25 s between 95 and 120 s with
+−3.0 to −4.6 dB relative above 5 kHz (likely PSG noise level, unchanged),
+on top of a known constant −2.40 dB global gain difference. No code change
+was made for this verification.
+
+## Presentation enhancements (M5)
+
+M5 improves presentation only and does not change game logic. `T-M5-0`
+(`tests/test_m5_determinism.py`) verifies, in the real `GoldenAxeRecomp.exe`,
+that `internal_scale=2`, CRT/composite `GENESIS_SCREEN`, widescreen 16:9 and
+21:9 (`spawn_range=original`), HD packs 4:3 and 16:9, `presentation_rate=120`,
+and all-on combinations produce RAM, VRAM and `--framelog` identical to the
+default; a negative control (widescreen 16:9 with `spawn_range=expanded`)
+diverged at frame 2784, showing the test detects leaks. `spawn_range=original`
+is the default. Presentation interpolation supports 120/144 Hz via
+`presentation_rate`. HD texture packs use the GAXP presentation-only overlay
+format: 4:3 and widescreen 16:9/21:9 including the side margins, each proven
+by A/B pixel counts with identical game state. Double-clicking
+`build-release/Release/GoldenAxeRecomp.exe` opens directly (no launcher) in
+Direct3D11; release zips still use the launcher for ROM selection. Tests:
+`python tests/run_all.py` = 9/9 PASS; engine `ctest` = 152/152 PASS.
 
 ## Reporting bugs
 
