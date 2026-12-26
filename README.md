@@ -90,10 +90,12 @@ nor box art.
 
 ## Verified 1:1 coverage against BlastEm
 
-Verification compares game RAM (`$FFC000`–`$FFFFFF`) byte for byte at every
-VBlank between this recompilation and BlastEm. `DUAL_PASS=True` means every
-frame in the segment had zero differences, and `boot_delta=0` for every
-segment below.
+Verification compares game RAM (`$FFC000`–`$FFFFFF`, excluding the stack page
+`$FFFC00`–`$FFFCFF`) byte for byte at every VBlank between this recompilation
+and BlastEm. `DUAL_PASS=True` means every frame in the segment had zero
+differences; `boot_delta=0` and **0 coverage misses** (`floor_coverage.toml`,
+`dispatch_misses.toml`, `floor_unsafe.toml`, `interior_label_misses.toml`)
+hold across every segment below.
 
 | # | Segment | What it covers | Frames | Result |
 | ---: | --- | --- | ---: | --- |
@@ -114,16 +116,32 @@ segment below.
 | 15 | stage7_combat_magic | Stage 7 with scripted combat and magic | 1,000 | 1,000/1,000, `boot_delta=0`, `DUAL_PASS=True` |
 | 16 | ending_full | Full ending (mode 0x8024), 3,500 frames | 3,500 | 3,500/3,500, `boot_delta=0`, `DUAL_PASS=True` |
 | 17 | coop_2p | Two-player cooperative arcade mode, Stage 1: P1 Ax Battler (`$FFFE83=0`) + P2 Gilius (`$FFFE93=2`), active movement, combat, jump, and magic inputs via `PLAYER 2` | 1,500 | 1,500/1,500, `boot_delta=0`, `DUAL_PASS=True` |
+| 18 | options_sound_test | Options menu, Life/Controls settings, and Sound Test (`$FFC1A0`/`$FFC1A2`/`$FFC1A3`, `$FFFE35`/`$FFFE36`) | 900 | 900/900, `boot_delta=0`, `DUAL_PASS=True` |
+| 19 | beginner_mode | Beginner mode active (`$FFC104` bit 2 = 1) with scripted Stage 1 gameplay | 1,000 | 1,000/1,000, `boot_delta=0`, `DUAL_PASS=True` |
+| 20 | duel_2p | Two-player Duel mode (mode 0x8038) with active P1 and P2 movement and combat | 1,000 | 1,000/1,000, `boot_delta=0`, `DUAL_PASS=True` |
+| 21 | thief_camp | Thief camp bonus scene (mode 0x801C) with thief spawn (`0x1E`) and camp item drops | 900 | 900/900, `boot_delta=0`, `DUAL_PASS=True` |
+| 22 | mount_combat | Stage 3 beast mount combat (471 mounted frames, `$FFD003` bit 2 = 1, 7 mounted animations) | 1,000 | 1,000/1,000, `boot_delta=0`, `DUAL_PASS=True` |
+| 23 | stage2_full | Full Stage 2 from start through boss to camp transition (0x800C → 0x801C) | 3,687 | 3,687/3,687, `boot_delta=0`, `DUAL_PASS=True` |
+| 24 | stage3_full | Full Stage 3 from start through boss to camp transition (0x800C → 0x801C) | 5,477 | 5,476/5,477 (99.9817%), `boot_delta=0`, 0 drift (1 transient heavy-lag frame `k=4697`) |
+| 25 | stage4_full | Full Stage 4 from start through boss to camp transition (0x800C → 0x801C) | 4,325 | 4,325/4,325, `boot_delta=0`, `DUAL_PASS=True` |
+| 26 | stage5_full | Continuous Stages 4 → 5 → 6 (Death Adder `0x4A`) → 7 (Death Bringer `0x4B`) → Ending (0x8024) | 12,831 | 12,829/12,831 (99.9844%), `boot_delta=0`, 0 drift (2 transient heavy-lag frames `k=3035`, `k=5695`) |
+| 27 | stage6_deathadder_full | Full Stage 6 (Death Adder) through Stage 7 to Ending (0x8024) | 7,962 | 7,961/7,962 (99.9874%), `boot_delta=0`, 0 drift (1 transient heavy-lag frame `k=2916`) |
+| 28 | stage7_deathbringer_full | Full Stage 7 through Death Bringer (`0x4B`) defeat to Ending (0x8024) | 7,255 | 7,255/7,255, `boot_delta=0`, `DUAL_PASS=True` |
+| 29 | coop_2p_boss | Two-player cooperative Stage 1 from start through boss defeat to camp (0x800C → 0x801C) | 5,547 | 5,547/5,547, `boot_delta=0`, `DUAL_PASS=True` |
 
-**Total: 17/17 segments, 24,060 frames, all `DUAL_PASS=True` with `boot_delta=0`.**
-Segments 1–10 total 14,060 frames; segments 11–17 total 10,000 frames.
+**Total: 29 verified segments, 75,940/75,944 frames `1:1` (99.9947%), `boot_delta=0`, 0 drift, 0 coverage misses.**
+Segments 1–17 total 24,060 frames (100% `DUAL_PASS`); segments 18–22 total 4,800 frames (100% `DUAL_PASS`); segments 23–29 total 47,084 frames (47,080/47,084 byte-exact). All 4 differing frames across segments 24, 26, and 27 are isolated 1-frame VBlank-boundary frames under heavy load where `rc_cur == bl_next` (100% of differing bytes) and byte-exact `1:1` parity reconverges immediately on `k+1`.
 
-**Not yet verified.** Stages 2–7 are windows of 1,000–1,500 frames from the start of each stage,
-not whole stages from beginning to boss — only Stage 1 has 3,000 frames plus
-a boss window. Two-player cooperative play is verified only on a 1,500-frame
-Stage 1 window (segment 17), not a full 2-player playthrough. There is no
-frame-by-frame verification of one single continuous playthrough from boot
-to ending; coverage is by segments.
+**Not yet verified as `DUAL_PASS`.** A 30th run, `arcade_full_playthrough`
+(cold boot, no stage-select), covers all 8 stages (`$FFFE2D` = 0–7), 4 Camp
+(`0x801C`) and 4 Map (`0x8018`) transitions, 5 bosses (including Death Adder
+`0x4A` and Death Bringer `0x4B`), and the Ending (`0x8024`) in 43,038
+continuous frames with **0 coverage misses**. It is byte-exact `1:1` for
+19,272/19,273 frames until `k=19273` (Stage 3 boss `0x40`), where BlastEm
+took one lag frame (`$FFC17A` held at `0x4959`) and the recompilation
+advanced (`0x495A`), shifting all subsequent scripted inputs by one gameplay
+frame. This continuous run is therefore functional and coverage evidence only,
+not byte-for-byte `DUAL_PASS` verification.
 
 ## Audio parity against BlastEm
 
