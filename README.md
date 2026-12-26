@@ -8,10 +8,14 @@ save-state browser.
 
 **Status: test build.** The game is playable from start to finish with one or
 two players. The 1:1 verification against BlastEm described below covers
-17/17 segments, including two-player cooperative play. The verification is
-by segments, not a single continuous playthrough. The build identifies
-itself as `1.0.0`; treat it as a release candidate, not a stable release.
-Bug reports are welcome (see [Reporting bugs](#reporting-bugs)).
+29 segments, 75,940/75,944 frames `1:1` (99.9947%); the 4 differing
+frames are isolated VBlank-boundary frames under heavy load. A continuous
+43,038-frame run from cold boot to the Ending has 0 coverage misses and is
+byte-exact until `k=19,273`, where a BlastEm lag frame shifts subsequent
+inputs by one frame, so it is functional and coverage evidence only, not
+byte-for-byte `DUAL_PASS`. The build identifies itself as `1.0.0`; treat
+it as a release candidate, not a stable release. Bug reports are welcome
+(see [Reporting bugs](#reporting-bugs)).
 
 You must supply your own **Golden Axe (World) (Rev A)** ROM (524,288 bytes,
 CRC32 `665D7DF9`). The source and release packages do not include the game ROM.
